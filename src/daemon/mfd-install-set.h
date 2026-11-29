@@ -11,8 +11,6 @@
 
 #include <manifold.h>
 
-#include "mf-manifest-private.h"
-
 G_BEGIN_DECLS
 
 typedef struct _MfdInstallItem MfdInstallItem;
@@ -92,10 +90,10 @@ MfdInstallItem *mfd_install_set_find_version(MfdInstallSet *set,
                                              uint64_t       revision);
 gboolean        mfd_check_if_pending_item_wins(MfManifest  *pending,
                                                MfComponent *installed);
-gboolean        mfd_install_set_find_base(MfdInstallSet         *set,
-                                          MfStore               *store,
-                                          const MfBaseReference *ref,
-                                          MfdBaseProvider       *ret_provider);
+gboolean        mfd_install_set_find_base(MfdInstallSet    *set,
+                                          MfStore          *store,
+                                          const MfBaseInfo *info,
+                                          MfdBaseProvider  *ret_provider);
 gboolean        mfd_install_set_is_privileged(MfdInstallSet *set);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(MfdInstallSet, mfd_install_set_free)

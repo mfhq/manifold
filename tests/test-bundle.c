@@ -418,8 +418,12 @@ test_read(Fixture *f, gconstpointer user_data)
     /* the manifests of the images */
     g_assert_cmpstr(mf_bundle_image_get_manifest_name(app), ==, TEST_APP_ID "_0.1.0.manifold.json");
     g_assert_cmpstr(mf_manifest_get_version(mf_bundle_image_get_manifest(app)), ==, "0.1.0");
-    g_assert_cmpstr(mf_manifest_get_base(mf_bundle_image_get_manifest(app))->id, ==, TEST_KIT_ID);
-    g_assert_cmpstr(mf_manifest_get_base(mf_bundle_image_get_manifest(kit))->id, ==, TEST_CORE_ID);
+    g_assert_cmpstr(mf_base_info_get_id(mf_manifest_get_base(mf_bundle_image_get_manifest(app))),
+                    ==,
+                    TEST_KIT_ID);
+    g_assert_cmpstr(mf_base_info_get_id(mf_manifest_get_base(mf_bundle_image_get_manifest(kit))),
+                    ==,
+                    TEST_CORE_ID);
     g_assert_null(mf_manifest_get_base(mf_bundle_image_get_manifest(core)));
 
     /* the app's base is found in the bundle by its identity */

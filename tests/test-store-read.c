@@ -453,7 +453,7 @@ test_fetch_manifest(Fixture *f, gconstpointer user_data)
     manifest = mf_component_fetch_manifest(platform, &error);
     g_assert_no_error(error);
     g_assert_cmpstr(mf_manifest_get_component_id(manifest), ==, TEST_PLATFORM_ID);
-    g_assert_cmpstr(mf_manifest_get_base(manifest)->id, ==, TEST_CORE_ID);
+    g_assert_cmpstr(mf_base_info_get_id(mf_manifest_get_base(manifest)), ==, TEST_CORE_ID);
     g_assert_cmpuint(mf_manifest_get_data_offset(manifest), ==, 20480);
 
     /* a reported component was not read from a store */

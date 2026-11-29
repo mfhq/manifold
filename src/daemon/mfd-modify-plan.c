@@ -105,7 +105,7 @@ mfd_find_other_kind(MfStore *store, MfManifest *manifest)
 /**
  * mfd_plan_base_link:
  * @component_id: the component that needs the referenced component
- * @ref: a reference to a base or to a base SDK
+ * @info: information about a base or a base SDK
  * @ret_manifest: (out) (transfer full): the manifest of the component that the link points to
  *
  * Find the component that is used for a base reference, in the set or in
@@ -116,13 +116,13 @@ mfd_find_other_kind(MfStore *store, MfManifest *manifest)
  * link points to the found version.
  *
  * Returns: (transfer full) (nullable): the link, or %NULL with @error set if
- *   no component for @ref is in the set or in the store
+ *   no component for @info is in the set or in the store
  */
 static MfBaseLink *
 mfd_plan_base_link(MfStore *store,
                    MfdInstallSet *set,
                    const char *component_id,
-                   const MfBaseReference *ref,
+                   const MfBaseInfo *info,
                    MfManifest **ret_manifest,
                    GError **error)
 {
@@ -131,8 +131,8 @@ mfd_plan_base_link(MfStore *store,
     g_autofree char *version_name = NULL;
     gboolean current;
 
-    if (!mfd_install_set_find_base(set, store, ref, &provider)) {
-        mfd_set_error_missing_base(error, component_id, ref);
+    if (!mfd_install_set_find_base(set, store, info, &provider)) {
+        mfd_set_error_missing_base(error, component_id, info);
         return NULL;
     }
 
@@ -146,7 +146,7 @@ mfd_plan_base_link(MfStore *store,
         current = mf_component_is_current(provider.installed);
     }
 
-    if (ref->exact || !current)
+    if (mf_base_info_is_exact(info) || !current)
         version_name = mf_build_full_version(mf_manifest_get_version(manifest),
                                              mf_manifest_get_revision(manifest));
     *ret_manifest = g_object_ref(manifest);
@@ -167,11 +167,11 @@ mfd_install_set_needs_exact_version(MfdInstallSet *set, MfManifest *manifest)
 {
     for (guint i = 0; i < set->items->len; i++) {
         MfManifest *other = ((MfdInstallItem *) g_ptr_array_index(set->items, i))->manifest;
-        const MfBaseReference *base = mf_manifest_get_base(other);
+        const MfBaseInfo *base = mf_manifest_get_base(other);
 
-        if (base != NULL && base->exact && mf_base_reference_matches_version(base, manifest))
+        if (base != NULL && mf_base_info_is_exact(base) && mf_base_info_matches_version(base, manifest))
             return TRUE;
-        if (mf_base_reference_matches_version(mf_manifest_get_base_sdk(other), manifest))
+        if (mf_base_info_matches_version(mf_manifest_get_base_sdk(other), manifest))
             return TRUE;
     }
 
@@ -186,11 +186,14 @@ mfd_install_set_needs_exact_version(MfdInstallSet *set, MfManifest *manifest)
 static gboolean
 mfd_manifests_have_same_base(MfManifest *a, MfManifest *b)
 {
-    const MfBaseReference *base_a = mf_manifest_get_base(a);
-    const MfBaseReference *base_b = mf_manifest_get_base(b);
+    const MfBaseInfo *base_a = mf_manifest_get_base(a);
+    const MfBaseInfo *base_b = mf_manifest_get_base(b);
 
-    return base_a != NULL && base_b != NULL && g_str_equal(base_a->id, base_b->id) &&
-           g_str_equal(base_a->version, base_b->version) && base_a->revision == base_b->revision;
+    if (base_a == NULL || base_b == NULL)
+        return FALSE;
+    return g_str_equal(mf_base_info_get_id(base_a), mf_base_info_get_id(base_b)) &&
+           g_str_equal(mf_base_info_get_version(base_a), mf_base_info_get_version(base_b)) &&
+           mf_base_info_get_revision(base_a) == mf_base_info_get_revision(base_b);
 }
 
 /**
@@ -218,11 +221,11 @@ mfd_install_plan_init_base_sdk(MfdInstallPlan *iplan,
 {
     MfManifest *manifest = item->manifest;
     const char *component_id = mf_manifest_get_component_id(manifest);
-    const MfBaseReference *ref = mf_manifest_get_base_sdk(manifest);
-    const MfBaseReference *base_ref = mf_manifest_get_base(base);
+    const MfBaseInfo *base_sdk_info = mf_manifest_get_base_sdk(manifest);
+    const MfBaseInfo *base_info = mf_manifest_get_base(base);
     g_autoptr(MfManifest) base_sdk = NULL;
 
-    iplan->base_sdk = mfd_plan_base_link(store, set, component_id, ref, &base_sdk, error);
+    iplan->base_sdk = mfd_plan_base_link(store, set, component_id, base_sdk_info, &base_sdk, error);
     if (iplan->base_sdk == NULL)
         return FALSE;
 
@@ -233,35 +236,34 @@ mfd_install_plan_init_base_sdk(MfdInstallPlan *iplan,
                     "%s: %s has the base SDK %s, which is not an SDK",
                     item->name,
                     component_id,
-                    ref->id);
+                    mf_base_info_get_id(base_sdk_info));
         return FALSE;
     }
     /* the base SDK is the SDK of the layer below the base, and a core has no layer below it */
-    if (base_ref == NULL) {
+    if (base_info == NULL) {
         g_set_error(error,
                     MF_ERROR,
                     MF_ERROR_INVALID_BUNDLE,
                     "%s: %s has the base SDK %s, but its base %s is a core",
                     item->name,
                     component_id,
-                    ref->id,
+                    mf_base_info_get_id(base_sdk_info),
                     mf_manifest_get_component_id(base));
         return FALSE;
     }
-    if (!mfd_manifests_have_same_base(base_sdk, base) &&
-        !mf_base_reference_matches_version(base_ref, base_sdk)) {
+    if (!mfd_manifests_have_same_base(base_sdk, base) && !mf_base_info_matches_version(base_info, base_sdk)) {
         g_set_error(error,
                     MF_ERROR,
                     MF_ERROR_INVALID_BUNDLE,
                     "%s: the base SDK %s %s-%" PRIu64 " is not the SDK of %s %s-%" PRIu64
                     ", the base of %s %s-%" PRIu64,
                     item->name,
-                    ref->id,
-                    ref->version,
-                    ref->revision,
-                    base_ref->id,
-                    base_ref->version,
-                    base_ref->revision,
+                    mf_base_info_get_id(base_sdk_info),
+                    mf_base_info_get_version(base_sdk_info),
+                    mf_base_info_get_revision(base_sdk_info),
+                    mf_base_info_get_id(base_info),
+                    mf_base_info_get_version(base_info),
+                    mf_base_info_get_revision(base_info),
                     mf_manifest_get_component_id(base),
                     mf_manifest_get_version(base),
                     mf_manifest_get_revision(base));
@@ -399,17 +401,17 @@ mfd_install_plan_init_base(MfdInstallPlan *iplan, MfStore *store, MfdInstallSet 
     MfdInstallItem *item = iplan->item;
     MfManifest *manifest = item->manifest;
     const char *component_id = mf_manifest_get_component_id(manifest);
-    const MfBaseReference *base_ref = mf_manifest_get_base(manifest);
+    const MfBaseInfo *base_info = mf_manifest_get_base(manifest);
     MfComponentKind kind = mf_manifest_get_kind(manifest);
     gboolean sdk = mf_manifest_is_sdk(manifest);
     g_autoptr(MfManifest) base = NULL;
     MfComponentKind base_kind;
     gboolean base_sdk;
 
-    if (base_ref == NULL)
+    if (base_info == NULL)
         return TRUE;
 
-    iplan->base = mfd_plan_base_link(store, set, component_id, base_ref, &base, error);
+    iplan->base = mfd_plan_base_link(store, set, component_id, base_info, &base, error);
     if (iplan->base == NULL)
         return FALSE;
 

@@ -10,7 +10,6 @@
 #include <string.h>
 
 #include "mf-component-private.h"
-#include "mf-manifest-private.h"
 #include "mf-remote-private.h"
 #include "mf-repo-private.h"
 #include "mf-store-private.h"
@@ -156,7 +155,7 @@ mfd_resolver_add_version(MfdResolver *resolver,
 /**
  * mfd_resolver_find_base:
  * @channel: the channel of the component, which is searched first
- * @ref: the reference to the base or base SDK of the component
+ * @info: information about the base or base SDK of the component
  * @ret_item: (out) (transfer none): the item of the base, or %NULL if no channel has it
  *
  * Find a base or base SDK of a component in the channels of the remotes,
@@ -172,7 +171,7 @@ mfd_resolver_add_version(MfdResolver *resolver,
 static gboolean
 mfd_resolver_find_base(MfdResolver *resolver,
                        MfdRemoteChannel *channel,
-                       const MfBaseReference *ref,
+                       const MfBaseInfo *info,
                        MfdInstallItem **ret_item,
                        GError **error)
 {
@@ -188,22 +187,28 @@ mfd_resolver_find_base(MfdResolver *resolver,
 
     for (guint i = 0; i < order->len; i++) {
         MfdRemoteChannel *candidate_channel = g_ptr_array_index(order, i);
-        GPtrArray *versions = mf_repo_component_index_get_versions(candidate_channel->components, ref->id);
+        GPtrArray *versions = mf_repo_component_index_get_versions(candidate_channel->components,
+                                                                   mf_base_info_get_id(info));
 
         /* the first pass tries the named version, the second pass all other versions, newest first */
-        for (guint pass = 0; versions != NULL && pass < (ref->exact ? 1 : 2); pass++) {
+        for (guint pass = 0; versions != NULL && pass < (mf_base_info_is_exact(info) ? 1 : 2); pass++) {
             for (guint j = 0; j < versions->len; j++) {
                 MfRepoVersion *version = g_ptr_array_index(versions, j);
-                gboolean named = g_str_equal(version->version, ref->version) &&
-                                 (!ref->exact || version->revision == ref->revision);
+                gboolean named = g_str_equal(version->version, mf_base_info_get_version(info)) &&
+                                 (!mf_base_info_is_exact(info) ||
+                                  version->revision == mf_base_info_get_revision(info));
                 g_autoptr(MfManifest) candidate = NULL;
 
                 if (named != (pass == 0))
                     continue;
-                candidate = mfd_resolver_fetch_manifest(resolver, candidate_channel, ref->id, version, error);
+                candidate = mfd_resolver_fetch_manifest(resolver,
+                                                        candidate_channel,
+                                                        mf_base_info_get_id(info),
+                                                        version,
+                                                        error);
                 if (candidate == NULL)
                     return FALSE;
-                if (g_str_equal(mf_manifest_get_identity(candidate), ref->identity)) {
+                if (g_str_equal(mf_manifest_get_identity(candidate), mf_base_info_get_identity(info))) {
                     *ret_item = mfd_resolver_add_version(resolver,
                                                          candidate_channel,
                                                          version,
@@ -239,18 +244,18 @@ mfd_resolver_add_bases(MfdResolver *resolver,
                        gboolean need_bases,
                        GError **error)
 {
-    const MfBaseReference *refs[] = {
+    const MfBaseInfo *infos[] = {
         mf_manifest_get_base(item->manifest),
         mf_manifest_get_base_sdk(item->manifest),
     };
 
-    for (guint i = 0; i < G_N_ELEMENTS(refs); i++) {
-        const MfBaseReference *ref = refs[i];
+    for (guint i = 0; i < G_N_ELEMENTS(infos); i++) {
+        const MfBaseInfo *info = infos[i];
         g_auto(MfdBaseProvider) provider = {};
         MfdInstallItem *base = NULL;
 
         /* check if the referenced component is installed, or is in the set already */
-        if (ref == NULL || mfd_install_set_find_base(resolver->set, resolver->store, ref, &provider))
+        if (info == NULL || mfd_install_set_find_base(resolver->set, resolver->store, info, &provider))
             continue;
         if (depth == BASE_DEPTH_MAX) {
             g_set_error(error,
@@ -263,7 +268,7 @@ mfd_resolver_add_bases(MfdResolver *resolver,
         }
         if (!mfd_resolver_find_base(resolver,
                                     mfd_remote_channel_set_find(resolver->channel_set, item->origin),
-                                    ref,
+                                    info,
                                     &base,
                                     error))
             return FALSE;
@@ -275,7 +280,7 @@ mfd_resolver_add_bases(MfdResolver *resolver,
 
         if (!need_bases)
             continue;
-        mfd_set_error_base_not_available(error, mf_manifest_get_component_id(item->manifest), ref);
+        mfd_set_error_base_not_available(error, mf_manifest_get_component_id(item->manifest), info);
         return FALSE;
     }
 

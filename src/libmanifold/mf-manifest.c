@@ -149,6 +149,24 @@ mf_permission_is_privileged(MfPermission permission)
     return PERMISSIONS[permission].privileged;
 }
 
+/**
+ * MfBaseInfo:
+ *
+ * Information about a component that an image was built on, as given in the
+ * `base` or `base-sdk` section of a manifest.
+ */
+struct _MfBaseInfo {
+    char *id;
+    MfComponentKind kind;
+    char *version;
+    uint64_t revision;
+    char *identity;
+    char *content_hash;
+    gboolean exact; /* the component is required in exactly this version and revision */
+};
+
+G_DEFINE_BOXED_TYPE(MfBaseInfo, mf_base_info, mf_base_info_copy, mf_base_info_free)
+
 typedef struct {
     GBytes *data;
 
@@ -161,8 +179,8 @@ typedef struct {
     char *identity;
     char *content_hash;
 
-    MfBaseReference base;     /* its ID is NULL for a core */
-    MfBaseReference base_sdk; /* its ID is NULL if the manifest has no base SDK */
+    MfBaseInfo base;     /* its ID is NULL for a core */
+    MfBaseInfo base_sdk; /* its ID is NULL if the manifest has no base SDK */
 
     char *image_file;
     uint64_t image_size;
@@ -186,12 +204,144 @@ G_DEFINE_TYPE_WITH_PRIVATE(MfManifest, mf_manifest, G_TYPE_OBJECT)
 #define GET_PRIVATE(o) ((MfManifestPrivate *) mf_manifest_get_instance_private(o))
 
 static void
-mf_base_reference_clear(MfBaseReference *ref)
+mf_base_info_clear(MfBaseInfo *info)
 {
-    g_clear_pointer(&ref->id, g_free);
-    g_clear_pointer(&ref->version, g_free);
-    g_clear_pointer(&ref->identity, g_free);
-    g_clear_pointer(&ref->content_hash, g_free);
+    g_clear_pointer(&info->id, g_free);
+    g_clear_pointer(&info->version, g_free);
+    g_clear_pointer(&info->identity, g_free);
+    g_clear_pointer(&info->content_hash, g_free);
+}
+
+/**
+ * mf_base_info_copy:
+ * @info: an #MfBaseInfo
+ *
+ * Returns: (transfer full): a copy of @info
+ */
+MfBaseInfo *
+mf_base_info_copy(const MfBaseInfo *info)
+{
+    MfBaseInfo *copy;
+
+    g_return_val_if_fail(info != NULL, NULL);
+
+    copy = g_new0(MfBaseInfo, 1);
+    copy->id = g_strdup(info->id);
+    copy->kind = info->kind;
+    copy->version = g_strdup(info->version);
+    copy->revision = info->revision;
+    copy->identity = g_strdup(info->identity);
+    copy->content_hash = g_strdup(info->content_hash);
+    copy->exact = info->exact;
+
+    return copy;
+}
+
+/**
+ * mf_base_info_free:
+ * @info: (nullable): an #MfBaseInfo
+ *
+ * Free an #MfBaseInfo made by mf_base_info_copy().
+ */
+void
+mf_base_info_free(MfBaseInfo *info)
+{
+    if (info == NULL)
+        return;
+    mf_base_info_clear(info);
+    g_free(info);
+}
+
+/**
+ * mf_base_info_get_id:
+ * @info: an #MfBaseInfo
+ *
+ * Returns: the ID of the component that the image was built on
+ */
+const char *
+mf_base_info_get_id(const MfBaseInfo *info)
+{
+    g_return_val_if_fail(info != NULL, NULL);
+    return info->id;
+}
+
+/**
+ * mf_base_info_get_kind:
+ * @info: an #MfBaseInfo
+ *
+ * Returns: the kind of the component that the image was built on
+ */
+MfComponentKind
+mf_base_info_get_kind(const MfBaseInfo *info)
+{
+    g_return_val_if_fail(info != NULL, MF_COMPONENT_KIND_UNKNOWN);
+    return info->kind;
+}
+
+/**
+ * mf_base_info_get_version:
+ * @info: an #MfBaseInfo
+ *
+ * Returns: the version of the component that the image was built on
+ */
+const char *
+mf_base_info_get_version(const MfBaseInfo *info)
+{
+    g_return_val_if_fail(info != NULL, NULL);
+    return info->version;
+}
+
+/**
+ * mf_base_info_get_revision:
+ * @info: an #MfBaseInfo
+ *
+ * Returns: the revision of the version that the image was built on
+ */
+uint64_t
+mf_base_info_get_revision(const MfBaseInfo *info)
+{
+    g_return_val_if_fail(info != NULL, 0);
+    return info->revision;
+}
+
+/**
+ * mf_base_info_get_identity:
+ * @info: an #MfBaseInfo
+ *
+ * Returns: the identity hash of the component, as hex
+ */
+const char *
+mf_base_info_get_identity(const MfBaseInfo *info)
+{
+    g_return_val_if_fail(info != NULL, NULL);
+    return info->identity;
+}
+
+/**
+ * mf_base_info_get_content_hash:
+ * @info: an #MfBaseInfo
+ *
+ * Returns: the content hash of the build that the image was built on, as hex
+ */
+const char *
+mf_base_info_get_content_hash(const MfBaseInfo *info)
+{
+    g_return_val_if_fail(info != NULL, NULL);
+    return info->content_hash;
+}
+
+/**
+ * mf_base_info_is_exact:
+ * @info: an #MfBaseInfo
+ *
+ * Returns: %TRUE if the component is required in exactly this version
+ *   and revision, %FALSE if any version with the same identity can replace it
+ */
+gboolean
+mf_base_info_is_exact(const MfBaseInfo *info)
+{
+    g_return_val_if_fail(info != NULL, FALSE);
+    return info->exact;
 }
 
 static void
@@ -205,8 +355,8 @@ mf_manifest_finalize(GObject *object)
     g_free(priv->architecture);
     g_free(priv->identity);
     g_free(priv->content_hash);
-    mf_base_reference_clear(&priv->base);
-    mf_base_reference_clear(&priv->base_sdk);
+    mf_base_info_clear(&priv->base);
+    mf_base_info_clear(&priv->base_sdk);
     g_free(priv->image_file);
     for (guint i = 0; i < MF_CHECKSUM_KIND_LAST; i++)
         g_free(priv->image_checksums[i]);
@@ -347,7 +497,7 @@ mf_manifest_json_get_kind(sd_json_variant *object, const char *section, GError *
  * mf_manifest_json_parse_base:
  * @section: the section to parse, "base" or "base-sdk"
  * @exact: whether the referenced component is required in its exact version and revision
- * @ret_ref: (out): the parsed reference, its ID stays %NULL if the manifest does not have the section
+ * @ret_info: (out): the parsed section, its ID stays %NULL if the manifest does not have the section
  *
  * Parse the `base` or `base-sdk` section of a manifest. Both sections
  * reference a component that the image was built on, with its ID, kind,
@@ -357,7 +507,7 @@ static gboolean
 mf_manifest_json_parse_base(sd_json_variant *manifest,
                             const char *section,
                             gboolean exact,
-                            MfBaseReference *ret_ref,
+                            MfBaseInfo *ret_info,
                             GError **error)
 {
     sd_json_variant *base = sd_json_variant_by_key(manifest, section);
@@ -370,23 +520,23 @@ mf_manifest_json_parse_base(sd_json_variant *manifest,
         return FALSE;
     }
 
-    ret_ref->exact = exact;
-    ret_ref->identity = g_strdup(FIELD_HASH(base, section, "identity", error));
-    if (ret_ref->identity == NULL)
+    ret_info->exact = exact;
+    ret_info->identity = g_strdup(FIELD_HASH(base, section, "identity", error));
+    if (ret_info->identity == NULL)
         return FALSE;
-    ret_ref->id = mf_manifest_json_get_component_id(base, section, error);
-    if (ret_ref->id == NULL)
+    ret_info->id = mf_manifest_json_get_component_id(base, section, error);
+    if (ret_info->id == NULL)
         return FALSE;
-    ret_ref->kind = mf_manifest_json_get_kind(base, section, error);
-    if (ret_ref->kind == MF_COMPONENT_KIND_UNKNOWN)
+    ret_info->kind = mf_manifest_json_get_kind(base, section, error);
+    if (ret_info->kind == MF_COMPONENT_KIND_UNKNOWN)
         return FALSE;
-    ret_ref->version = mf_manifest_json_get_version(base, section, error);
-    if (ret_ref->version == NULL)
+    ret_info->version = mf_manifest_json_get_version(base, section, error);
+    if (ret_info->version == NULL)
         return FALSE;
-    if (!FIELD_UNSIGNED(base, section, "revision", &ret_ref->revision, error))
+    if (!FIELD_UNSIGNED(base, section, "revision", &ret_info->revision, error))
         return FALSE;
-    ret_ref->content_hash = g_strdup(FIELD_HASH(base, section, "content-hash", error));
-    if (ret_ref->content_hash == NULL)
+    ret_info->content_hash = g_strdup(FIELD_HASH(base, section, "content-hash", error));
+    if (ret_info->content_hash == NULL)
         return FALSE;
 
     return TRUE;
@@ -877,10 +1027,10 @@ mf_manifest_get_content_hash(MfManifest *manifest)
  * mf_manifest_get_base:
  * @manifest: an #MfManifest
  *
- * Returns: (nullable): the reference to the component that the image was
+ * Returns: (nullable): information about the component that the image was
  *   built on, or %NULL if the image is a core
  */
-const MfBaseReference *
+const MfBaseInfo *
 mf_manifest_get_base(MfManifest *manifest)
 {
     g_return_val_if_fail(MF_IS_MANIFEST(manifest), NULL);
@@ -892,10 +1042,10 @@ mf_manifest_get_base(MfManifest *manifest)
  * mf_manifest_get_base_sdk:
  * @manifest: an #MfManifest
  *
- * Returns: (nullable): the reference to the SDK of the layer below, or %NULL
+ * Returns: (nullable): information about the SDK of the layer below, or %NULL
  *   if the image has none
  */
-const MfBaseReference *
+const MfBaseInfo *
 mf_manifest_get_base_sdk(MfManifest *manifest)
 {
     g_return_val_if_fail(MF_IS_MANIFEST(manifest), NULL);
@@ -904,23 +1054,23 @@ mf_manifest_get_base_sdk(MfManifest *manifest)
 }
 
 /**
- * mf_base_reference_matches_version:
- * @ref: (nullable): a reference, or %NULL for a component that has none
+ * mf_base_info_matches_version:
+ * @info: (nullable): an #MfBaseInfo, or %NULL
  * @manifest: the manifest of a component
  *
- * Check whether a reference has the ID, version and revision of a component.
+ * Check whether @info has the ID, version and revision of a component.
  * The identity is not compared.
  *
- * Returns: %TRUE if @ref references the version and revision that @manifest describes
+ * Returns: %TRUE if @info has the version and revision that @manifest describes
  */
 gboolean
-mf_base_reference_matches_version(const MfBaseReference *ref, MfManifest *manifest)
+mf_base_info_matches_version(const MfBaseInfo *info, MfManifest *manifest)
 {
     g_return_val_if_fail(MF_IS_MANIFEST(manifest), FALSE);
     auto priv = GET_PRIVATE(manifest);
 
-    return ref != NULL && g_str_equal(ref->id, priv->component_id) &&
-           g_str_equal(ref->version, priv->version) && ref->revision == priv->revision;
+    return info != NULL && g_str_equal(info->id, priv->component_id) &&
+           g_str_equal(info->version, priv->version) && info->revision == priv->revision;
 }
 
 /**

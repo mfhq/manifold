@@ -15,7 +15,6 @@
 #include <libglnx.h>
 
 #include "mf-component-private.h"
-#include "mf-manifest-private.h"
 #include "mf-remote-private.h"
 #include "mf-store-private.h"
 #include "mf-zchunk-private.h"
@@ -153,7 +152,8 @@ mfd_is_other_kit_on_base(MfComponent *component, MfManifest *manifest)
         return FALSE;
 
     /* a kit always has a base */
-    return g_str_equal(mf_manifest_get_base(other)->id, mf_manifest_get_base(manifest)->id);
+    return g_str_equal(mf_base_info_get_id(mf_manifest_get_base(other)),
+                       mf_base_info_get_id(mf_manifest_get_base(manifest)));
 }
 
 /**

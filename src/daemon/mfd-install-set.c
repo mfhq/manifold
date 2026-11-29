@@ -8,7 +8,6 @@
 #include "mfd-install-set.h"
 
 #include "mf-bundle-private.h"
-#include "mf-manifest-private.h"
 #include "mf-store-private.h"
 #include "mf-utils-private.h"
 
@@ -80,10 +79,10 @@ mfd_install_set_has_app_on_kit(MfdInstallSet *set, MfManifest *manifest)
 
     for (guint i = 0; i < set->items->len; i++) {
         MfManifest *app = ((MfdInstallItem *) g_ptr_array_index(set->items, i))->manifest;
-        const MfBaseReference *base = mf_manifest_get_base(app);
+        const MfBaseInfo *base = mf_manifest_get_base(app);
 
         if (mf_manifest_get_kind(app) == MF_COMPONENT_KIND_APP && !mf_manifest_is_sdk(app) &&
-            g_str_equal(base->identity, mf_manifest_get_identity(manifest)))
+            g_str_equal(mf_base_info_get_identity(base), mf_manifest_get_identity(manifest)))
             return TRUE;
     }
 
@@ -257,8 +256,8 @@ mfd_base_provider_clear(MfdBaseProvider *provider)
 
 /**
  * mfd_install_set_find_base:
- * @ref: a reference to a base or to a base SDK
- * @ret_provider: (out caller-allocates): the component that is used for @ref
+ * @info: information about a base or a base SDK
+ * @ret_provider: (out caller-allocates): the component that is used for @info
  *
  * Find the component that is used for a base reference, in the set or in
  * the store.
@@ -269,33 +268,36 @@ mfd_base_provider_clear(MfdBaseProvider *provider)
  * of the set and an installed component both provide the identity,
  * mfd_check_if_pending_item_wins() decides which one is used.
  *
- * Returns: %TRUE if a component for @ref was found
+ * Returns: %TRUE if a component for @info was found
  */
 gboolean
 mfd_install_set_find_base(MfdInstallSet *set,
                           MfStore *store,
-                          const MfBaseReference *ref,
+                          const MfBaseInfo *info,
                           MfdBaseProvider *ret_provider)
 {
     MfdInstallItem *item;
     g_autoptr(MfComponent) installed = NULL;
 
-    if (ref->exact) {
+    if (mf_base_info_is_exact(info)) {
+        const char *id = mf_base_info_get_id(info);
+        const char *version = mf_base_info_get_version(info);
+        uint64_t revision = mf_base_info_get_revision(info);
         const char *identity = NULL;
 
-        item = mfd_install_set_find_version(set, ref->id, ref->version, ref->revision);
+        item = mfd_install_set_find_version(set, id, version, revision);
         if (item != NULL) {
             identity = mf_manifest_get_identity(item->manifest);
         } else {
-            installed = mf_store_find_version(store, ref->id, ref->version, ref->revision, NULL);
+            installed = mf_store_find_version(store, id, version, revision, NULL);
             if (installed != NULL)
                 identity = mf_component_get_identity(installed);
         }
-        if (g_strcmp0(identity, ref->identity) != 0)
+        if (g_strcmp0(identity, mf_base_info_get_identity(info)) != 0)
             return FALSE;
     } else {
-        item = mfd_install_set_find_identity(set, ref->identity);
-        installed = mf_store_find_identity(store, ref->identity, NULL);
+        item = mfd_install_set_find_identity(set, mf_base_info_get_identity(info));
+        installed = mf_store_find_identity(store, mf_base_info_get_identity(info), NULL);
         if (item != NULL && mfd_check_if_pending_item_wins(item->manifest, installed))
             g_clear_object(&installed);
         else

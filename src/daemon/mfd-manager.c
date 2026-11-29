@@ -11,7 +11,6 @@
 
 #include "mf-component-private.h"
 #include "mf-integration-private.h"
-#include "mf-manifest-private.h"
 #include "mf-result-private.h"
 #include "mf-store-private.h"
 #include "mf-progress-private.h"

@@ -86,63 +86,65 @@ mfd_set_error_not_available(GError **error, const char *component_id, const char
 }
 
 /**
- * mfd_base_reference_build_version:
+ * mfd_base_info_build_version:
  *
  * Returns: (transfer full): the version that an error reports for a
- *   reference, with the revision if the exact revision is required
+ *   base, with the revision if the exact revision is required
  */
 static char *
-mfd_base_reference_build_version(const MfBaseReference *ref)
+mfd_base_info_build_version(const MfBaseInfo *info)
 {
-    return ref->exact ? mf_build_full_version(ref->version, ref->revision) : g_strdup(ref->version);
+    if (mf_base_info_is_exact(info))
+        return mf_build_full_version(mf_base_info_get_version(info), mf_base_info_get_revision(info));
+    return g_strdup(mf_base_info_get_version(info));
 }
 
 /**
  * mfd_set_error_base_not_available:
  * @component_id: the component whose base or base SDK is missing
- * @ref: the reference to the component that is not installed, and that no remote has
+ * @info: the base or base SDK that is not installed, and that no remote has
  */
 void
-mfd_set_error_base_not_available(GError **error, const char *component_id, const MfBaseReference *ref)
+mfd_set_error_base_not_available(GError **error, const char *component_id, const MfBaseInfo *info)
 {
-    g_autofree char *version = mfd_base_reference_build_version(ref);
+    g_autofree char *version = mfd_base_info_build_version(info);
 
     g_set_error(error,
                 MF_ERROR,
                 MF_ERROR_BASE_NOT_AVAILABLE,
                 "%s needs base %s %s (identity %s), which is not available in any remote",
                 component_id,
-                ref->id,
+                mf_base_info_get_id(info),
                 version,
-                ref->identity);
+                mf_base_info_get_identity(info));
     mf_error_set_field(error, MF_ERROR_FIELD_COMPONENT_ID, component_id);
-    mf_error_set_field(error, MF_ERROR_FIELD_BASE_ID, ref->id);
+    mf_error_set_field(error, MF_ERROR_FIELD_BASE_ID, mf_base_info_get_id(info));
     mf_error_set_field(error, MF_ERROR_FIELD_BASE_VERSION, version);
-    mf_error_set_field(error, MF_ERROR_FIELD_IDENTITY, ref->identity);
+    mf_error_set_field(error, MF_ERROR_FIELD_IDENTITY, mf_base_info_get_identity(info));
 }
 
 /**
  * mfd_set_error_missing_base:
  * @component_id: the component whose base or base SDK is missing
- * @ref: the reference to the missing component
+ * @info: the missing base or base SDK
  */
 void
-mfd_set_error_missing_base(GError **error, const char *component_id, const MfBaseReference *ref)
+mfd_set_error_missing_base(GError **error, const char *component_id, const MfBaseInfo *info)
 {
-    g_autofree char *version = mfd_base_reference_build_version(ref);
+    g_autofree char *version = mfd_base_info_build_version(info);
 
     g_set_error(error,
                 MF_ERROR,
                 MF_ERROR_MISSING_BASE,
                 "%s needs base %s %s (identity %s), which is not installed",
                 component_id,
-                ref->id,
+                mf_base_info_get_id(info),
                 version,
-                ref->identity);
+                mf_base_info_get_identity(info));
     mf_error_set_field(error, MF_ERROR_FIELD_COMPONENT_ID, component_id);
-    mf_error_set_field(error, MF_ERROR_FIELD_BASE_ID, ref->id);
+    mf_error_set_field(error, MF_ERROR_FIELD_BASE_ID, mf_base_info_get_id(info));
     mf_error_set_field(error, MF_ERROR_FIELD_BASE_VERSION, version);
-    mf_error_set_field(error, MF_ERROR_FIELD_IDENTITY, ref->identity);
+    mf_error_set_field(error, MF_ERROR_FIELD_IDENTITY, mf_base_info_get_identity(info));
 }
 
 /**

@@ -122,7 +122,8 @@ test_manifest_read(void)
     g_autoptr(MfManifest) manifest = mft_read_manifest("app.manifold.json");
     g_autofree char *json = mft_read_sample("app.manifold.json");
     g_autoptr(GError) error = NULL;
-    const MfBaseReference *base;
+    g_autoptr(MfBaseInfo) base_copy = NULL;
+    const MfBaseInfo *base;
 
     g_assert_cmpmem(g_bytes_get_data(mf_manifest_get_data(manifest), NULL),
                     g_bytes_get_size(mf_manifest_get_data(manifest)),
@@ -140,13 +141,13 @@ test_manifest_read(void)
 
     /* an application works with any version of its base that has the identity */
     base = mf_manifest_get_base(manifest);
-    g_assert_cmpstr(base->id, ==, "net.debian.core13.7d225c1fe79b1c5e");
-    g_assert_cmpint(base->kind, ==, MF_COMPONENT_KIND_KIT);
-    g_assert_cmpstr(base->version, ==, "20260112T0238");
-    g_assert_cmpuint(base->revision, ==, 22910051);
-    g_assert_cmpstr(base->identity, ==, HASH("3333"));
-    g_assert_cmpstr(base->content_hash, ==, HASH("4444"));
-    g_assert_false(base->exact);
+    g_assert_cmpstr(mf_base_info_get_id(base), ==, "net.debian.core13.7d225c1fe79b1c5e");
+    g_assert_cmpint(mf_base_info_get_kind(base), ==, MF_COMPONENT_KIND_KIT);
+    g_assert_cmpstr(mf_base_info_get_version(base), ==, "20260112T0238");
+    g_assert_cmpuint(mf_base_info_get_revision(base), ==, 22910051);
+    g_assert_cmpstr(mf_base_info_get_identity(base), ==, HASH("3333"));
+    g_assert_cmpstr(mf_base_info_get_content_hash(base), ==, HASH("4444"));
+    g_assert_false(mf_base_info_is_exact(base));
     g_assert_null(mf_manifest_get_base_sdk(manifest));
 
     /* image */
@@ -164,6 +165,17 @@ test_manifest_read(void)
     g_assert_nonnull(mf_manifest_get_integration(manifest));
     g_assert_true(mf_manifest_check_integration(manifest, &error));
     g_assert_no_error(error);
+
+    /* a copy of the base reference outlives the manifest */
+    base_copy = mf_base_info_copy(base);
+    g_clear_object(&manifest);
+    g_assert_cmpstr(mf_base_info_get_id(base_copy), ==, "net.debian.core13.7d225c1fe79b1c5e");
+    g_assert_cmpint(mf_base_info_get_kind(base_copy), ==, MF_COMPONENT_KIND_KIT);
+    g_assert_cmpstr(mf_base_info_get_version(base_copy), ==, "20260112T0238");
+    g_assert_cmpuint(mf_base_info_get_revision(base_copy), ==, 22910051);
+    g_assert_cmpstr(mf_base_info_get_identity(base_copy), ==, HASH("3333"));
+    g_assert_cmpstr(mf_base_info_get_content_hash(base_copy), ==, HASH("4444"));
+    g_assert_false(mf_base_info_is_exact(base_copy));
 }
 
 /**
@@ -176,8 +188,8 @@ static void
 test_manifest_read_sdk(void)
 {
     g_autoptr(MfManifest) manifest = mft_read_manifest("platform-sdk.manifold.json");
-    const MfBaseReference *base = mf_manifest_get_base(manifest);
-    const MfBaseReference *base_sdk = mf_manifest_get_base_sdk(manifest);
+    const MfBaseInfo *base = mf_manifest_get_base(manifest);
+    const MfBaseInfo *base_sdk = mf_manifest_get_base_sdk(manifest);
 
     g_assert_cmpint(mf_manifest_get_kind(manifest), ==, MF_COMPONENT_KIND_PLATFORM);
     g_assert_true(mf_manifest_is_sdk(manifest));
@@ -185,16 +197,16 @@ test_manifest_read_sdk(void)
     g_assert_null(mf_manifest_get_integration(manifest));
 
     /* an SDK needs the exact versions that it was built on */
-    g_assert_cmpstr(base->id, ==, "net.debian.core13.kde6");
-    g_assert_cmpint(base->kind, ==, MF_COMPONENT_KIND_PLATFORM);
-    g_assert_true(base->exact);
-    g_assert_cmpstr(base_sdk->id, ==, "net.debian.core13.sdk");
-    g_assert_cmpint(base_sdk->kind, ==, MF_COMPONENT_KIND_CORE);
-    g_assert_cmpstr(base_sdk->version, ==, "13.8");
-    g_assert_cmpuint(base_sdk->revision, ==, 22910000);
-    g_assert_cmpstr(base_sdk->identity, ==, HASH("5555"));
-    g_assert_cmpstr(base_sdk->content_hash, ==, HASH("6666"));
-    g_assert_true(base_sdk->exact);
+    g_assert_cmpstr(mf_base_info_get_id(base), ==, "net.debian.core13.kde6");
+    g_assert_cmpint(mf_base_info_get_kind(base), ==, MF_COMPONENT_KIND_PLATFORM);
+    g_assert_true(mf_base_info_is_exact(base));
+    g_assert_cmpstr(mf_base_info_get_id(base_sdk), ==, "net.debian.core13.sdk");
+    g_assert_cmpint(mf_base_info_get_kind(base_sdk), ==, MF_COMPONENT_KIND_CORE);
+    g_assert_cmpstr(mf_base_info_get_version(base_sdk), ==, "13.8");
+    g_assert_cmpuint(mf_base_info_get_revision(base_sdk), ==, 22910000);
+    g_assert_cmpstr(mf_base_info_get_identity(base_sdk), ==, HASH("5555"));
+    g_assert_cmpstr(mf_base_info_get_content_hash(base_sdk), ==, HASH("6666"));
+    g_assert_true(mf_base_info_is_exact(base_sdk));
 
     /* the sizes of the partitions are optional */
     g_assert_cmpuint(mf_manifest_get_data_size(manifest), ==, 0);
